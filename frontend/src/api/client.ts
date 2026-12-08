@@ -61,7 +61,27 @@ export interface RouteHistoryResponse {
   total_observations: number;
   date_from: string;
   date_to: string;
+  latest_available_date?: string | null;
+  release_delay_assumption?: string | null;
   history: RouteHistoryItem[];
+}
+
+export interface RouteGroupSummary {
+  cluster_id: number;
+  route_count: number;
+  routes: string[];
+  mean_rides: number;
+  mean_wd_we_ratio: number;
+  mean_scheduled_trips?: number | null;
+  mean_scheduled_service_hours?: number | null;
+}
+
+export interface RouteGroupsResponse {
+  n_clusters: number;
+  total_routes: number;
+  model_version: string;
+  note: string;
+  groups: RouteGroupSummary[];
 }
 
 export interface RankingItem {
@@ -118,19 +138,46 @@ export interface RouteCompareResponse {
 export interface ForecastDataPoint {
   service_date: string;
   daytype: string;
-  actual_rides?: number;
-  predicted_rides?: number;
-  lag_7d?: number;
-  seasonal_mean?: number;
+  actual_rides?: number | null;
+  predicted_rides?: number | null;
+  lag_7d?: number | null;
+  seasonal_mean?: number | null;
+  rides_28_days_before?: number | null;
+  rides_28_days_before_available?: number;
+  status?: 'ok' | 'fallback' | 'insufficient_history' | string;
+  reason_code?: string;
+  actual_revealed?: boolean;
 }
 
 export interface ForecastsResponse {
   route: string;
+  status: 'ok' | 'fallback' | 'insufficient_history' | string;
+  reason_code: string;
   model_version: string;
+  issued_at: string;
+  latest_available_date?: string | null;
   release_delay_assumption: string;
   pooled_metrics: Record<string, any>;
   route_metrics?: Record<string, any>;
   data_points: ForecastDataPoint[];
+}
+
+export interface ReplayStateResponse {
+  replay_id: string;
+  route: string;
+  experiment: string;
+  status: 'paused' | 'running' | 'completed' | string;
+  virtual_date: string;
+  start_date: string;
+  end_date: string;
+  playback_speed: number;
+  reporting_delay_days: number;
+  latest_available_date: string;
+  release_delay_assumption: string;
+  model_version: string;
+  issued_at: string;
+  target_day?: ForecastDataPoint | null;
+  timeline: ForecastDataPoint[];
 }
 
 export interface ScenarioRequest {
@@ -170,7 +217,96 @@ export interface ScenarioResponse {
   missing_operational_constraints: string[];
 }
 
+export interface MetricScore {
+  label: string;
+  n: number;
+  mae: number;
+  rmse: number;
+  wape: number | null;
+  wape_available: boolean;
+}
+
+export interface ModelValTest {
+  val: MetricScore;
+  test: MetricScore;
+}
+
+export interface ExperimentSummary {
+  split: string;
+  split_sizes: {
+    train: number;
+    val: number;
+    test: number;
+  };
+  baselines: Record<string, ModelValTest>;
+  models: Record<string, ModelValTest>;
+  route_level_summary?: {
+    best_model: string | null;
+    route_count: number;
+    median_mae: number | null;
+    median_rmse: number | null;
+    median_wape: number | null;
+  };
+}
+
+export interface ModelEvaluationResponse {
+  artifact_version: string;
+  generated_at: string;
+  metadata: {
+    artifact_version?: string;
+    release_delay_assumption?: string;
+    exclude_lag1?: boolean;
+    release_delay_days?: number;
+    feature_schema?: Record<string, string[]>;
+    training_date_ranges?: Record<string, { train: string[]; val: string[]; test: string[] }>;
+  };
+  demand_only: ExperimentSummary | null;
+  matched_service: ExperimentSummary | null;
+  controlled_comparison: {
+    split: string;
+    demand_only_aligned: ExperimentSummary | null;
+    demand_plus_service: ExperimentSummary | null;
+    comparison: {
+      rf_test_wape_demand_only?: number | null;
+      rf_test_wape_with_service?: number | null;
+      wape_delta?: number | null;
+    };
+  } | null;
+  productivity_summary?: {
+    n_routes_total: number;
+    n_eligible_wd: number;
+    top5_weekday: Array<{
+      route_short_name: string;
+      daytype: string;
+      boardings_per_scheduled_service_hour: number;
+      service_productivity_metric_rank: number;
+    }>;
+  } | null;
+  clustering_summary?: {
+    n_clusters: number;
+    cluster_sizes: Record<string, number>;
+  } | null;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version: string;
+  mode: string;
+}
+
 export const api = {
+  async getHealth(): Promise<HealthResponse> {
+    const res = await fetch(`${BASE_URL}/health`);
+    if (!res.ok) throw new Error('Backend health check failed');
+    return res.json();
+  },
+
+  async getModelEvaluation(): Promise<ModelEvaluationResponse> {
+    const res = await fetch(`${BASE_URL}/models/evaluation`);
+    if (!res.ok) throw new Error('Failed to fetch model evaluation metrics');
+    return res.json();
+  },
   async getCoverage(): Promise<DataCoverage> {
     const res = await fetch(`${BASE_URL}/data/coverage`);
     if (!res.ok) throw new Error('Failed to fetch coverage data');
@@ -184,10 +320,26 @@ export const api = {
     return res.json();
   },
 
-  async getRouteHistory(route: string, daytype?: string): Promise<RouteHistoryResponse> {
-    const url = daytype ? `${BASE_URL}/routes/${route}/history?daytype=${daytype}` : `${BASE_URL}/routes/${route}/history`;
+  async getRouteHistory(
+    route: string,
+    daytype?: string,
+    asOfDate?: string,
+    reportingDelayDays?: number
+  ): Promise<RouteHistoryResponse> {
+    const params = new URLSearchParams();
+    if (daytype) params.set('daytype', daytype);
+    if (asOfDate) params.set('as_of_date', asOfDate);
+    if (reportingDelayDays !== undefined) params.set('reporting_delay_days', String(reportingDelayDays));
+    const qs = params.toString();
+    const url = qs ? `${BASE_URL}/routes/${route}/history?${qs}` : `${BASE_URL}/routes/${route}/history`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Failed to fetch history for route ${route}`);
+    return res.json();
+  },
+
+  async getRouteGroups(): Promise<RouteGroupsResponse> {
+    const res = await fetch(`${BASE_URL}/route-groups`);
+    if (!res.ok) throw new Error('Failed to fetch route groups');
     return res.json();
   },
 
@@ -217,6 +369,47 @@ export const api = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error('Failed to execute scenario calculation');
+    return res.json();
+  },
+
+  async createReplay(payload: {
+    route: string;
+    experiment?: string;
+    start_date?: string;
+    end_date?: string;
+    playback_speed?: number;
+    reporting_delay_days?: number;
+  }): Promise<ReplayStateResponse> {
+    const res = await fetch(`${BASE_URL}/replays`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error('Failed to initialize historical replay');
+    return res.json();
+  },
+
+  async getReplay(replayId: string): Promise<ReplayStateResponse> {
+    const res = await fetch(`${BASE_URL}/replays/${encodeURIComponent(replayId)}`);
+    if (!res.ok) throw new Error('Failed to fetch replay state');
+    return res.json();
+  },
+
+  async controlReplay(
+    replayId: string,
+    payload: {
+      action: 'start' | 'pause' | 'advance' | 'reset';
+      days?: number;
+      playback_speed?: number;
+      reporting_delay_days?: number;
+    }
+  ): Promise<ReplayStateResponse> {
+    const res = await fetch(`${BASE_URL}/replays/${encodeURIComponent(replayId)}/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error('Failed to update replay state');
     return res.json();
   },
 };

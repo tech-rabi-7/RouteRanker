@@ -80,7 +80,27 @@ class RouteHistoryResponse(BaseModel):
     total_observations: int
     date_from: str
     date_to: str
+    latest_available_date: Optional[str] = None
+    release_delay_assumption: Optional[str] = None
     history: List[RouteHistoryItem]
+
+
+class RouteGroupSummary(BaseModel):
+    cluster_id: int
+    route_count: int
+    routes: List[str]
+    mean_rides: float
+    mean_wd_we_ratio: float
+    mean_scheduled_trips: Optional[float] = None
+    mean_scheduled_service_hours: Optional[float] = None
+
+
+class RouteGroupsResponse(BaseModel):
+    n_clusters: int
+    total_routes: int
+    model_version: str
+    note: str
+    groups: List[RouteGroupSummary]
 
 
 # ---------------------------------------------------------------------------
@@ -143,15 +163,62 @@ class ForecastDataPoint(BaseModel):
     predicted_rides: Optional[float] = None
     lag_7d: Optional[float] = None
     seasonal_mean: Optional[float] = None
+    rides_28_days_before: Optional[float] = None
+    rides_28_days_before_available: int = 0
+    status: str = "ok"
+    reason_code: str = "COMPLETE_LAG_HISTORY"
+    actual_revealed: bool = True
 
 
 class ForecastsResponse(BaseModel):
     route: str
+    status: str = "ok"
+    reason_code: str = "COMPLETE_LAG_HISTORY"
     model_version: str
+    issued_at: str
+    latest_available_date: Optional[str] = None
     release_delay_assumption: str
     pooled_metrics: Dict[str, Any]
     route_metrics: Optional[Dict[str, Any]] = None
     data_points: List[ForecastDataPoint]
+
+
+# ---------------------------------------------------------------------------
+# Historical Replay Clock Schemas
+# ---------------------------------------------------------------------------
+
+class ReplayCreateRequest(BaseModel):
+    route: str = "20"
+    experiment: str = "matched_service"
+    start_date: str = "2026-06-01"
+    end_date: str = "2026-07-31"
+    playback_speed: float = 1.0
+    reporting_delay_days: int = 1
+
+
+class ReplayControlRequest(BaseModel):
+    action: str
+    days: int = 1
+    playback_speed: Optional[float] = None
+    reporting_delay_days: Optional[int] = None
+
+
+class ReplayStateResponse(BaseModel):
+    replay_id: str
+    route: str
+    experiment: str
+    status: str
+    virtual_date: str
+    start_date: str
+    end_date: str
+    playback_speed: float
+    reporting_delay_days: int
+    latest_available_date: str
+    release_delay_assumption: str
+    model_version: str
+    issued_at: str
+    target_day: Optional[ForecastDataPoint] = None
+    timeline: List[ForecastDataPoint] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

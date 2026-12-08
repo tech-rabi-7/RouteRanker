@@ -121,7 +121,9 @@ To generate the reference processed datasets conforming strictly to the Mileston
 python analytics/build_reference_datasets.py
 ```
 
-Or run the full step-by-step pipeline:
+> **Fallback Reference Mode**: When raw CTA ridership CSV and `mdb-389` GTFS `.zip` archives are absent from `data/raw/` (as reflected by `Status MISSING` in `reports/integrity_audit.md`), `analytics/build_reference_datasets.py` and `analytics/05_route_structure_and_overlap.py` synthesize deterministic reference Parquet datasets matching the exact schema, date windows, route IDs, and milestone row counts so the ML pipeline, REST API, and dashboard remain runnable out of the box.
+
+Or run the full step-by-step pipeline (requires raw files in `data/raw/`):
 
 ```bash
 python analytics/run_pipeline.py

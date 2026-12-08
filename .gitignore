@@ -1,3 +1,10 @@
+# Environment & local databases
+.env
+.env.*
+*.db
+*.sqlite
+*.sqlite3
+
 # Virtual environments
 .venv/
 env/

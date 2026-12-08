@@ -1,6 +1,6 @@
 # RouteRanker v2.0 — Model Evaluation Report
 
-**Generated**: 2026-10-26T10:28:29.446794+00:00  
+**Generated**: 2026-12-08T12:13:02.296290+00:00  
 **Artifact Version**: 2.0.0  
 
 > **Retrospective Experiment Mode**: Complete lag history available (`lag_1d` included). Evaluates maximum theoretical predictive capacity with T-1 observed ridership.
@@ -113,11 +113,11 @@ Weekday-eligible: **125**
 
 | Rank | Route | Boardings/Service Hour |
 |---|---|---|
-| 1 | 311 | 44.45 |
-| 2 | N20 | 43.49 |
-| 3 | 146 | 44.32 |
-| 5 | 147 | 45.40 |
-| 6 | 34 | 44.97 |
+| 1 | 165 | 46.34 |
+| 2 | 91 | 46.23 |
+| 3 | 87 | 46.10 |
+| 4 | 72 | 46.06 |
+| 5 | 3 | 45.99 |
 
 ---
 

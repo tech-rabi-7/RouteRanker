@@ -197,7 +197,7 @@ class BoardingFeatureEngineer:
                 for route, ld in zip(df["route"], lag_dates)
             ]
 
-        # ── Seasonal mean and availability count (vectorised, no apply) ──────
+        # ── Seasonal mean and availability count (raw lags before Option 2) ──
         seasonal_cols = [f"lag_{d}d" for d in SEASONAL_LAG_DAYS]
         seasonal_arr = df[seasonal_cols].to_numpy(dtype=float, na_value=np.nan)
         n_avail = np.sum(~np.isnan(seasonal_arr), axis=1)
@@ -206,6 +206,57 @@ class BoardingFeatureEngineer:
             warnings.simplefilter("ignore", RuntimeWarning)
             row_means = np.nanmean(seasonal_arr, axis=1)
         df["seasonal_mean_lag"] = np.where(n_avail >= MIN_SEASONAL_LAGS, row_means, np.nan)
+
+        # ── Option 2 missing-history policy for 28-day lag ───────────────────
+        # Preserve raw indicator; fill missing 28d lag from mean of available
+        # 7/14/21-day lags when at least one donor lag exists.
+        raw_28 = df["lag_28d"].to_numpy(dtype=float, na_value=np.nan)
+        df["lag_28d_raw"] = raw_28
+        raw_28_avail = (~np.isnan(raw_28)).astype(int)
+        df["rides_28_days_before_available"] = raw_28_avail
+
+        donor_arr = df[["lag_7d", "lag_14d", "lag_21d"]].to_numpy(dtype=float, na_value=np.nan)
+        donor_count = np.sum(~np.isnan(donor_arr), axis=1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            donor_mean = np.nanmean(donor_arr, axis=1)
+
+        rides_28_filled = np.where(
+            raw_28_avail == 1,
+            raw_28,
+            np.where(donor_count >= 1, donor_mean, np.nan),
+        )
+        df["rides_28_days_before"] = rides_28_filled
+        df["lag_28d"] = rides_28_filled
+
+        # Forecast eligibility / status per row (withholding when no donor or required lags missing)
+        statuses: list[str] = []
+        reason_codes: list[str] = []
+        lag7_arr = df["lag_7d"].to_numpy(dtype=float, na_value=np.nan)
+        lag1_arr = df["lag_1d"].to_numpy(dtype=float, na_value=np.nan)
+        for i in range(len(df)):
+            has_28_or_donor = not np.isnan(rides_28_filled[i])
+            has_lag7 = not np.isnan(lag7_arr[i])
+            has_lag1 = True if self.exclude_lag1 else (not np.isnan(lag1_arr[i]))
+
+            if not has_28_or_donor:
+                statuses.append("insufficient_history")
+                reason_codes.append("NO_DONOR_HISTORY")
+            elif not has_lag7 and int(n_avail[i]) < MIN_SEASONAL_LAGS:
+                statuses.append("insufficient_history")
+                reason_codes.append("REQUIRED_LAGS_MISSING")
+            elif raw_28_avail[i] == 0:
+                statuses.append("fallback")
+                reason_codes.append("OPTION2_DONOR_28D_FILLED")
+            elif not has_lag7 or not has_lag1:
+                statuses.append("fallback")
+                reason_codes.append("PARTIAL_LAG_HISTORY_FALLBACK")
+            else:
+                statuses.append("ok")
+                reason_codes.append("COMPLETE_LAG_HISTORY")
+
+        df["forecast_status"] = statuses
+        df["forecast_reason_code"] = reason_codes
 
         # ── Service features (optional) ───────────────────────────────────────
         if self.include_service:
@@ -217,7 +268,14 @@ class BoardingFeatureEngineer:
                     )
 
         # ── Final column selection ────────────────────────────────────────────
-        raw_out_cols = self.feature_columns + ["rides", "service_date", "route"]
+        option2_cols = [
+            "lag_28d_raw",
+            "rides_28_days_before",
+            "rides_28_days_before_available",
+            "forecast_status",
+            "forecast_reason_code",
+        ]
+        raw_out_cols = self.feature_columns + option2_cols + ["rides", "service_date", "route"]
         out_cols = list(dict.fromkeys(raw_out_cols))
         # Keep only columns that exist (service cols may not be present)
         existing = [c for c in out_cols if c in df.columns]
@@ -317,7 +375,9 @@ def compute_route_level_metrics(
         y_pred = grp[y_pred_col].values.astype(float)
         m = compute_metrics(y_true, y_pred, label=str(route))
         records.append(m)
-    return pd.DataFrame(records).sort_values("route_id", errors="ignore")
+    if not records:
+        return pd.DataFrame(columns=["label", "n", "mae", "rmse", "wape", "wape_available"])
+    return pd.DataFrame(records).sort_values("label").reset_index(drop=True)
 
 
 # ---------------------------------------------------------------------------
@@ -703,25 +763,13 @@ class RouteProductivityRanker:
 
         # ── Eligibility filter and within-daytype rank ────────────────────────
         eligible_mask = agg["n_obs"] >= self.min_obs
-
-        def _rank_within_daytype(grp: pd.DataFrame) -> pd.Series:
-            eligible = grp["n_obs"] >= self.min_obs
-            ranks = pd.Series(np.nan, index=grp.index)
-            eligible_sub = grp[eligible].copy()
-            if not eligible_sub.empty:
-                # Descending rank of boardings_per_scheduled_service_hour
-                ranks[eligible] = (
-                    eligible_sub["boardings_per_scheduled_service_hour"]
-                    .rank(ascending=False, method="min", na_option="bottom")
-                    .values
-                )
-            return ranks
-
-        agg["service_productivity_metric_rank"] = (
-            agg.groupby("daytype", group_keys=False)
-            .apply(_rank_within_daytype)
-            .values
-        )
+        agg["service_productivity_metric_rank"] = np.nan
+        if eligible_mask.any():
+            agg.loc[eligible_mask, "service_productivity_metric_rank"] = (
+                agg.loc[eligible_mask]
+                .groupby("daytype")["boardings_per_scheduled_service_hour"]
+                .rank(ascending=False, method="min", na_option="bottom")
+            )
 
         agg = agg.sort_values(
             ["daytype", "service_productivity_metric_rank", "route_short_name"]

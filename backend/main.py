@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import settings
-from backend.routers import compare, coverage, forecasts, rankings, routes, scenarios
+from backend.routers import compare, coverage, forecasts, models, rankings, replay, route_groups, routes, scenarios
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -41,8 +41,11 @@ app.add_middleware(
 app.include_router(coverage.router, prefix=settings.API_PREFIX)
 app.include_router(routes.router, prefix=settings.API_PREFIX)
 app.include_router(rankings.router, prefix=settings.API_PREFIX)
+app.include_router(route_groups.router, prefix=settings.API_PREFIX)
 app.include_router(compare.router, prefix=settings.API_PREFIX)
 app.include_router(forecasts.router, prefix=settings.API_PREFIX)
+app.include_router(models.router, prefix=settings.API_PREFIX)
+app.include_router(replay.router, prefix=settings.API_PREFIX)
 app.include_router(scenarios.router, prefix=settings.API_PREFIX)
 
 

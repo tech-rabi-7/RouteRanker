@@ -1,114 +1,216 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { api, DataCoverage } from '../api/client';
-import { Database, ShieldCheck, Calendar, CheckCircle2, AlertTriangle, Layers } from 'lucide-react';
+import {
+  Database,
+  ShieldCheck,
+  Calendar,
+  CheckCircle2,
+  AlertTriangle,
+  Layers,
+} from 'lucide-react';
+import {
+  PageHeader,
+  KpiCard,
+  SurfaceCard,
+  LoadingPanel,
+  ErrorPanel,
+} from '../components/ui';
 
 export const DataCoveragePage: React.FC = () => {
   const [data, setData] = useState<DataCoverage | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    api.getCoverage()
+  const loadCoverage = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    api
+      .getCoverage()
       .then(setData)
-      .catch(console.error)
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to fetch data coverage'))
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading || !data) {
+  useEffect(() => {
+    loadCoverage();
+  }, [loadCoverage]);
+
+  if (loading) {
+    return <LoadingPanel message="Auditing source register & GTFS snapshot windows..." />;
+  }
+
+  if (error || !data) {
     return (
-      <div className="flex items-center justify-center min-h-[500px]">
-        <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-cyan-400"></div>
+      <div className="space-y-6 animate-fadeIn">
+        <PageHeader
+          title="Data Integrity & Source Register"
+          subtitle="Audit trail, SHA-256 cryptographic provenance, and GTFS snapshot validity windows."
+        />
+        <ErrorPanel
+          title="Coverage audit unavailable"
+          message={error || 'No coverage payload received from backend.'}
+          onRetry={loadCoverage}
+        />
       </div>
     );
   }
 
+  const missingSources = data.sources.filter((s) => s.status !== 'OK').length;
+
   return (
-    <div className="space-y-8 animate-fadeIn">
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-extrabold text-white tracking-tight">Data Integrity & Source Register</h1>
-        <p className="text-slate-400 mt-2">
-          Audit trail, SHA-256 cryptographic provenance, and GTFS snapshot validity windows for the Chicago Transit Authority (CTA) dataset.
-        </p>
-      </div>
+    <div className="space-y-6 animate-fadeIn">
+      <PageHeader
+        title="Data Integrity & Source Register"
+        subtitle="Audit trail, SHA-256 cryptographic provenance, and GTFS snapshot validity windows for the Chicago Transit Authority (CTA) dataset."
+        badge={`${data.snapshot_windows.length} GTFS Snapshots`}
+        provenance={['Observed', 'Scheduled']}
+      />
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 shadow-lg backdrop-blur">
-          <div className="flex items-center justify-between">
-            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Matched Rows</span>
-            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-          </div>
-          <p className="text-2xl font-bold text-white mt-2">{data.matched_rows_count.toLocaleString()}</p>
-          <p className="text-xs text-emerald-400 mt-1 font-medium">100% Target Met (28,374)</p>
-        </div>
-
-        <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 shadow-lg backdrop-blur">
-          <div className="flex items-center justify-between">
-            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Service Dates</span>
-            <Calendar className="w-5 h-5 text-cyan-400" />
-          </div>
-          <p className="text-2xl font-bold text-white mt-2">{data.total_service_dates}</p>
-          <p className="text-xs text-slate-400 mt-1">2025-11-23 → 2026-07-31</p>
-        </div>
-
-        <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 shadow-lg backdrop-blur">
-          <div className="flex items-center justify-between">
-            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Unique Routes</span>
-            <Layers className="w-5 h-5 text-indigo-400" />
-          </div>
-          <p className="text-2xl font-bold text-white mt-2">{data.total_routes}</p>
-          <p className="text-xs text-slate-400 mt-1">String IDs (N/X/J prefixes)</p>
-        </div>
-
-        <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 shadow-lg backdrop-blur">
-          <div className="flex items-center justify-between">
-            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Zero-Boardings</span>
-            <ShieldCheck className="w-5 h-5 text-blue-400" />
-          </div>
-          <p className="text-2xl font-bold text-white mt-2">{data.zero_rides_count}</p>
-          <p className="text-xs text-blue-400 mt-1">Genuine 0-count preserved</p>
-        </div>
-
-        <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 shadow-lg backdrop-blur">
-          <div className="flex items-center justify-between">
-            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Unmatched Sched</span>
-            <AlertTriangle className="w-5 h-5 text-amber-400" />
-          </div>
-          <p className="text-2xl font-bold text-white mt-2">{data.unmatched_schedule_rows_count}</p>
-          <p className="text-xs text-amber-400 mt-1">Quarantined (not filled)</p>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <KpiCard
+          label="Matched Rows"
+          value={data.matched_rows_count.toLocaleString()}
+          caption="Target: 28,374 rows"
+          provenance="Observed"
+          icon={<CheckCircle2 className="w-5 h-5 text-emerald-400" />}
+          accent="emerald"
+        />
+        <KpiCard
+          label="Service Dates"
+          value={data.total_service_dates}
+          caption="2025-11-23 → 2026-07-31"
+          provenance="Scheduled"
+          icon={<Calendar className="w-5 h-5 text-cyan-400" />}
+          accent="cyan"
+        />
+        <KpiCard
+          label="Unique Routes"
+          value={data.total_routes}
+          caption="String IDs (N/X/J intact)"
+          provenance="Scheduled"
+          icon={<Layers className="w-5 h-5 text-indigo-400" />}
+          accent="indigo"
+        />
+        <KpiCard
+          label="Zero-Boardings"
+          value={data.zero_rides_count}
+          caption="Genuine 0-count preserved"
+          provenance="Observed"
+          icon={<ShieldCheck className="w-5 h-5 text-cyan-400" />}
+          accent="cyan"
+        />
+        <KpiCard
+          label="Unmatched Sched"
+          value={data.unmatched_schedule_rows_count}
+          caption="Quarantined (not filled)"
+          provenance="Scheduled"
+          icon={<AlertTriangle className="w-5 h-5 text-amber-400" />}
+          accent="amber"
+        />
       </div>
 
       {/* Quality Contracts Card */}
-      <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 shadow-md">
-        <h2 className="text-lg font-bold text-white flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-cyan-400" />
-          Data Contracts & Integrity Enforcement
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+      <SurfaceCard
+        title="Data Contracts & Integrity Enforcement"
+        subtitle="Verified invariants across CTA ridership ingestion and GTFS calendar expansion."
+        icon={<ShieldCheck className="w-5 h-5 text-cyan-400" />}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {Object.entries(data.quality_checks).map(([key, val]) => (
-            <div key={key} className="flex items-start gap-3 bg-slate-800/50 p-3 rounded-lg border border-slate-700/50">
+            <div
+              key={key}
+              className="flex items-start gap-3 bg-slate-800/45 p-3.5 rounded-xl border border-slate-700/50"
+            >
               <CheckCircle2 className="w-4 h-4 text-emerald-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">{key.replace(/_/g, ' ')}</span>
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                  {key.replace(/_/g, ' ')}
+                </span>
                 <p className="text-sm font-medium text-slate-200 mt-0.5">{val}</p>
               </div>
             </div>
           ))}
         </div>
-      </div>
+      </SurfaceCard>
+
+      {/* Source Register Provenance Table */}
+      {data.sources.length > 0 && (
+        <SurfaceCard
+          title="Registered Raw Data Sources"
+          subtitle="SHA-256 verification status for CTA ridership CSV and Mobility Database mdb-389 archives."
+          icon={<Database className="w-5 h-5 text-cyan-400" />}
+          rightSlot={
+            <span
+              className={`text-xs font-mono px-2.5 py-1 rounded-lg border ${
+                missingSources === 0
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                  : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+              }`}
+            >
+              {missingSources === 0
+                ? 'All Sources Verified'
+                : `${missingSources}/${data.sources.length} Raw Files Absent (Reference Mode)`}
+            </span>
+          }
+          noPadding
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="bg-slate-800/70 uppercase text-slate-400">
+                <tr>
+                  <th className="px-5 py-3">Dataset ID</th>
+                  <th className="px-5 py-3">Catalog Date</th>
+                  <th className="px-5 py-3 text-right">Bytes</th>
+                  <th className="px-5 py-3">SHA-256</th>
+                  <th className="px-5 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80 font-mono tabular-nums">
+                {data.sources.map((src) => {
+                  const isOk = src.status === 'OK';
+                  return (
+                    <tr key={src.dataset_id} className="hover:bg-slate-800/35 transition">
+                      <td className="px-5 py-3 text-cyan-300 font-semibold">{src.dataset_id}</td>
+                      <td className="px-5 py-3 text-slate-300">{src.catalog_retrieved_date || '—'}</td>
+                      <td className="px-5 py-3 text-right text-slate-400">
+                        {src.byte_size > 0 ? src.byte_size.toLocaleString() : '—'}
+                      </td>
+                      <td className="px-5 py-3 text-slate-400">
+                        {src.sha256 ? `${src.sha256.slice(0, 16)}…` : '—'}
+                      </td>
+                      <td className="px-5 py-3">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            isOk
+                              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                              : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                          }`}
+                        >
+                          {src.status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </SurfaceCard>
+      )}
 
       {/* Snapshot Windows */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden shadow-lg">
-        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-indigo-400" />
-            Mobility Database (mdb-389) 8 GTFS Snapshots & Validity Intervals
-          </h2>
-          <span className="text-xs font-medium px-2.5 py-1 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-            Monotonic Selection Rule
+      <SurfaceCard
+        title="Mobility Database (mdb-389) 8 GTFS Snapshots & Validity Intervals"
+        subtitle="Strict monotonic snapshot assignment: latest catalog_retrieved_date <= service_date."
+        icon={<Calendar className="w-5 h-5 text-indigo-400" />}
+        rightSlot={
+          <span className="text-xs font-medium px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/25">
+            No Stale Fallback
           </span>
-        </div>
+        }
+        noPadding
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="bg-slate-800/70 text-xs uppercase text-slate-400">
@@ -119,18 +221,22 @@ export const DataCoveragePage: React.FC = () => {
                 <th className="px-6 py-3">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-slate-800/80 tabular-nums">
               {data.snapshot_windows.map((w, idx) => (
-                <tr key={w.snapshot_id} className="hover:bg-slate-800/40 transition">
-                  <td className="px-6 py-3.5 font-mono text-cyan-400 font-medium">{w.snapshot_id}</td>
-                  <td className="px-6 py-3.5 text-slate-300">{w.catalog_retrieved_date}</td>
-                  <td className="px-6 py-3.5 font-medium text-white">
+                <tr key={w.snapshot_id} className="hover:bg-slate-800/35 transition">
+                  <td className="px-6 py-3.5 font-mono text-cyan-400 font-medium text-xs sm:text-sm">
+                    {w.snapshot_id}
+                  </td>
+                  <td className="px-6 py-3.5 font-mono text-xs sm:text-sm text-slate-300">
+                    {w.catalog_retrieved_date}
+                  </td>
+                  <td className="px-6 py-3.5 font-mono text-xs sm:text-sm font-medium text-white">
                     {w.service_date_from} → {w.service_date_to}
                   </td>
                   <td className="px-6 py-3.5">
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                      Active Window {idx + 1}/8
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      Window {idx + 1}/8
                     </span>
                   </td>
                 </tr>
@@ -138,7 +244,7 @@ export const DataCoveragePage: React.FC = () => {
             </tbody>
           </table>
         </div>
-      </div>
+      </SurfaceCard>
     </div>
   );
 };

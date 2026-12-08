@@ -1,6 +1,6 @@
 {
   "artifact_version": "2.0.0",
-  "generated_at": "2026-10-26T10:28:29.446794+00:00",
+  "generated_at": "2026-12-08T12:13:02.296290+00:00",
   "metadata": {
     "artifact_version": "2.0.0",
     "release_delay_assumption": "Retrospective experiment (complete lag_1d history available)",
@@ -4519,34 +4519,34 @@
     "n_eligible_wd": 125,
     "top5_weekday": [
       {
-        "route_short_name": "311",
+        "route_short_name": "165",
         "daytype": "W",
-        "boardings_per_scheduled_service_hour": 44.454047511779315,
+        "boardings_per_scheduled_service_hour": 46.34037404276398,
         "service_productivity_metric_rank": 1.0
       },
       {
-        "route_short_name": "N20",
+        "route_short_name": "91",
         "daytype": "W",
-        "boardings_per_scheduled_service_hour": 43.49009713727831,
+        "boardings_per_scheduled_service_hour": 46.23047460064764,
         "service_productivity_metric_rank": 2.0
       },
       {
-        "route_short_name": "146",
+        "route_short_name": "87",
         "daytype": "W",
-        "boardings_per_scheduled_service_hour": 44.316702157961124,
+        "boardings_per_scheduled_service_hour": 46.100606573271854,
         "service_productivity_metric_rank": 3.0
       },
       {
-        "route_short_name": "147",
+        "route_short_name": "72",
         "daytype": "W",
-        "boardings_per_scheduled_service_hour": 45.40402240872309,
-        "service_productivity_metric_rank": 5.0
+        "boardings_per_scheduled_service_hour": 46.058766691823536,
+        "service_productivity_metric_rank": 4.0
       },
       {
-        "route_short_name": "34",
+        "route_short_name": "3",
         "daytype": "W",
-        "boardings_per_scheduled_service_hour": 44.972252323834624,
-        "service_productivity_metric_rank": 6.0
+        "boardings_per_scheduled_service_hour": 45.9871619967118,
+        "service_productivity_metric_rank": 5.0
       }
     ]
   },

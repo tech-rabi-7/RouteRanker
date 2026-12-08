@@ -59,11 +59,14 @@ class DuckDBRepository:
 
     def query(self, sql: str, params: Optional[dict] = None) -> pd.DataFrame:
         con = duckdb.connect(":memory:")
-        # Register views for all available processed parquet files
-        for f in self.processed_dir.glob("*.parquet"):
-            tbl_name = f.stem
-            con.execute(f"CREATE VIEW {tbl_name} AS SELECT * FROM read_parquet('{f}')")
         try:
+            # Register views for all available processed parquet files
+            for f in self.processed_dir.glob("*.parquet"):
+                tbl_name = f.stem
+                escaped_path = str(f).replace("'", "''")
+                con.execute(
+                    f"CREATE VIEW \"{tbl_name}\" AS SELECT * FROM read_parquet('{escaped_path}')"
+                )
             if params:
                 df = con.execute(sql, params).df()
             else:
@@ -76,7 +79,14 @@ class DuckDBRepository:
         path = self.processed_dir / f"{table_name}.parquet"
         if not path.exists():
             return None
-        return duckdb.read_parquet(str(path)).df()
+        con = duckdb.connect(":memory:")
+        try:
+            return con.execute(
+                "SELECT * FROM read_parquet(?)",
+                [str(path)],
+            ).df()
+        finally:
+            con.close()
 
 
 duckdb_repo = DuckDBRepository()

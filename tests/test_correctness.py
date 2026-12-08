@@ -203,3 +203,37 @@ def test_scenario_arithmetic():
     assert res["baseline"]["boardings_per_scheduled_service_hour"] == 41.67
     # Missing constraints list must be present
     assert len(res["missing_operational_constraints"]) >= 4
+
+
+# ---------------------------------------------------------------------------
+# Case 10: Option 2 missing-history policy for 28-day lag & withholding
+# ---------------------------------------------------------------------------
+def test_option2_missing_history_policy():
+    fe = BoardingFeatureEngineer()
+    target = date(2026, 3, 1)
+    # Provide 7d (1000), 14d (1200), 21d (1400) donors, omit 28d lag -> donor mean = 1200
+    # Provide isolated date 2026-01-01 with zero donors -> insufficient_history
+    df = pd.DataFrame([
+        {"route": "20", "service_date": date(2026, 1, 1), "daytype": "U", "rides": 900},
+        {"route": "20", "service_date": target - timedelta(days=21), "daytype": "U", "rides": 1400},
+        {"route": "20", "service_date": target - timedelta(days=14), "daytype": "U", "rides": 1200},
+        {"route": "20", "service_date": target - timedelta(days=7), "daytype": "U", "rides": 1000},
+        {"route": "20", "service_date": target - timedelta(days=1), "daytype": "A", "rides": 1100},
+        {"route": "20", "service_date": target, "daytype": "U", "rides": 1300},
+    ])
+    feat_df = fe.build(df)
+
+    # Row with no donors at all must be marked insufficient_history
+    jan1 = feat_df[feat_df["service_date"] == date(2026, 1, 1)].iloc[0]
+    assert jan1["rides_28_days_before_available"] == 0
+    assert pd.isna(jan1["rides_28_days_before"])
+    assert jan1["forecast_status"] == "insufficient_history"
+    assert jan1["forecast_reason_code"] == "NO_DONOR_HISTORY"
+
+    # Target row missing 28d lag must use mean of available 7/14/21-day lags (1200)
+    tgt = feat_df[feat_df["service_date"] == target].iloc[0]
+    assert tgt["rides_28_days_before_available"] == 0
+    assert tgt["rides_28_days_before"] == 1200.0
+    assert tgt["lag_28d"] == 1200.0
+    assert tgt["forecast_status"] == "fallback"
+    assert tgt["forecast_reason_code"] == "OPTION2_DONOR_28D_FILLED"
